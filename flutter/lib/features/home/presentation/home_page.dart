@@ -563,19 +563,25 @@ class _HomePageState extends State<HomePage> {
     );
     final result = await _waqtBridge.send(text);
     if (!mounted) return;
-    final message = switch (result) {
-      WaqtSendResult.sent => 'اتفتحت وقت والملاحظة جاهزة في تدوينة النهاردة',
-      WaqtSendResult.notInstalled => 'وقت مش متثبت على التليفون، فنسخت الملاحظة',
-      WaqtSendResult.unsupported =>
-        'الإرسال لوقت شغال على أندرويد بس، فنسخت الملاحظة',
-      WaqtSendResult.failed => 'معرفتش أفتح وقت، فنسخت الملاحظة',
-    };
-    if (result != WaqtSendResult.sent) {
-      await Clipboard.setData(ClipboardData(text: text));
+    if (result == WaqtSendResult.sent) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('اتفتحت وقت والملاحظة جاهزة في تدوينة النهاردة')));
+      return;
     }
-    if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+    // The note is personal, so copying it is his choice, never automatic.
+    final message = switch (result) {
+      WaqtSendResult.sent => '',
+      WaqtSendResult.notInstalled => 'وقت مش متثبت على التليفون',
+      WaqtSendResult.unsupported => 'الإرسال لوقت شغال على أندرويد بس',
+      WaqtSendResult.failed => 'معرفتش أفتح وقت',
+    };
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+      content: Text(message),
+      action: SnackBarAction(
+        label: 'انسخ الملاحظة',
+        onPressed: () => Clipboard.setData(ClipboardData(text: text)),
+      ),
+    ));
   }
 
   Future<void> _details(Map<String, Object?> item) async {
