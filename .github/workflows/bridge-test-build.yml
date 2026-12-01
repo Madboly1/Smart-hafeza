@@ -102,9 +102,13 @@ jobs:
         run: |
           set -euo pipefail
           test -n "$BOUGA_SIGNING_PASSWORD"
-          BUILD_NUMBER=$((3000 + GITHUB_RUN_NUMBER))
+          # Must stay above the version code of the build already on the phone
+          # (bouga-isolated-15 ships versionCode 5016) so the test APK installs
+          # over the existing app as an update and keeps its data.
+          BUILD_NUMBER=$((6000 + GITHUB_RUN_NUMBER))
+          test "$BUILD_NUMBER" -gt 5016
           flutter build apk --release --target-platform android-arm64 \
-            --build-number "$BUILD_NUMBER" --build-name "1.0.${GITHUB_RUN_NUMBER}"
+            --build-number "$BUILD_NUMBER" --build-name "1.0.16-test"
           test -f build/app/outputs/flutter-apk/app-release.apk
 
       - name: Put the APK on the branch
