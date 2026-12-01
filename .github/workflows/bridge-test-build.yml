@@ -1,0 +1,119 @@
+name: BOUGA bridge test build
+
+# Builds one signed trial APK from this branch and puts it on the branch so the
+# Waqt bridge can be tried on the phone. It publishes nothing: no release, no
+# update channel, no change for anyone using بؤجة.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test-build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: flutter
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Generate the Android runner
+        run: flutter create --platforms=android --org com.hafeza --project-name bouga .
+
+      - name: Generate the launcher icon
+        run: dart run flutter_launcher_icons
+
+      - name: Trial identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          sed -i 's/compileSdk = flutter.compileSdkVersion/compileSdk = 36/' android/app/build.gradle.kts
+          sed -i 's/applicationId = "com.hafeza.bouga"/applicationId = "com.hafeza.links.trial"/' android/app/build.gradle.kts
+          sed -i 's/android:label="bouga"/android:label="بؤجة"/' android/app/src/main/AndroidManifest.xml
+          grep -q 'compileSdk = 36' android/app/build.gradle.kts
+          grep -q 'com.hafeza.links.trial' android/app/build.gradle.kts
+
+      - name: Android share, reminder and Waqt adapters
+        run: |
+          python3 tool/test_reminders.py
+          python3 tool/configure_incoming_share.py
+          python3 tool/configure_reminders.py
+
+      - name: Dependencies
+        run: flutter pub get
+
+      - name: Analyze and test
+        run: |
+          flutter analyze
+          flutter test
+
+      - name: Decode the signing key
+        shell: bash
+        env:
+          BOUGA_KEYSTORE_BASE64: ${{ secrets.BOUGA_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          test -n "$BOUGA_KEYSTORE_BASE64"
+          printf '%s' "$BOUGA_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/bouga-trial-signing.p12"
+          test -s "$RUNNER_TEMP/bouga-trial-signing.p12"
+          printf 'BOUGA_KEYSTORE_PATH=%s\n' "$RUNNER_TEMP/bouga-trial-signing.p12" >> "$GITHUB_ENV"
+
+      - name: Trial release signing
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat >> android/app/build.gradle.kts <<'GRADLE'
+
+          android {
+              signingConfigs {
+                  create("bougaTrialRelease") {
+                      storeFile = file(System.getenv("BOUGA_KEYSTORE_PATH")
+                          ?: error("BOUGA_KEYSTORE_PATH is required"))
+                      storePassword = System.getenv("BOUGA_SIGNING_PASSWORD")
+                          ?: error("BOUGA_SIGNING_PASSWORD is required")
+                      keyAlias = "bouga"
+                      keyPassword = System.getenv("BOUGA_SIGNING_PASSWORD")
+                          ?: error("BOUGA_SIGNING_PASSWORD is required")
+                  }
+              }
+              buildTypes {
+                  getByName("release") {
+                      signingConfig = signingConfigs.getByName("bougaTrialRelease")
+                  }
+              }
+          }
+          GRADLE
+
+      - name: Build the signed trial APK
+        shell: bash
+        env:
+          BOUGA_SIGNING_PASSWORD: ${{ secrets.BOUGA_SIGNING_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test -n "$BOUGA_SIGNING_PASSWORD"
+          BUILD_NUMBER=$((3000 + GITHUB_RUN_NUMBER))
+          flutter build apk --release --target-platform android-arm64 \
+            --build-number "$BUILD_NUMBER" --build-name "1.0.${GITHUB_RUN_NUMBER}"
+          test -f build/app/outputs/flutter-apk/app-release.apk
+
+      - name: Put the APK on the branch
+        shell: bash
+        working-directory: .
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          cp flutter/build/app/outputs/flutter-apk/app-release.apk dist/bouga-waqt-bridge-arm64.apk
+          git config user.name "bouga-test-build"
+          git config user.email "actions@users.noreply.github.com"
+          git add dist/bouga-waqt-bridge-arm64.apk
+          git commit -m "test build apk [skip ci]" || echo "nothing to commit"
+          git push
