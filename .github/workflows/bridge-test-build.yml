@@ -5,6 +5,8 @@ name: BOUGA bridge test build
 # update channel, no change for anyone using بؤجة.
 
 on:
+  push:
+    branches: [bouga-waqt-bridge]
   workflow_dispatch:
 
 permissions:
