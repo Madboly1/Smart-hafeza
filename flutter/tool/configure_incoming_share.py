@@ -90,6 +90,31 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "bouga/waqt")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "sendNote") {
+                    result.notImplemented()
+                } else {
+                    val text = call.argument<String>("text").orEmpty()
+                    if (text.isBlank()) {
+                        result.success("failed")
+                    } else {
+                        val handoff = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, text)
+                            setPackage("com.example.glassproductivity")
+                        }
+                        try {
+                            startActivity(handoff)
+                            result.success("sent")
+                        } catch (missing: android.content.ActivityNotFoundException) {
+                            result.success("not_installed")
+                        } catch (error: Exception) {
+                            result.success("failed")
+                        }
+                    }
+                }
+            }
         captureShare(intent)
     }
 
