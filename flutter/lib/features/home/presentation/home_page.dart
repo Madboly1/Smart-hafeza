@@ -565,7 +565,7 @@ class _HomePageState extends State<HomePage> {
     if (!mounted) return;
     if (result == WaqtSendResult.sent) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('اتفتحت وقت والملاحظة جاهزة في تدوينة النهاردة')));
+          content: Text('الملاحظة وصلت لوقت، أكّدها هناك')));
       return;
     }
     // The note is personal, so copying it is his choice, never automatic.
