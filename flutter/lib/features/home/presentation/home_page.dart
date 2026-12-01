@@ -14,6 +14,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import '../../links/data/external_link_opener.dart';
 import '../../links/data/incoming_share_service.dart';
+import '../../links/data/waqt_bridge_service.dart';
 import '../../legacy_import/data/backup_export_service.dart';
 import '../../../core/theme/bouga_tokens.dart';
 import '../../legacy_import/data/bouga_database.dart';
@@ -29,6 +30,7 @@ class HomePage extends StatefulWidget {
 class _HomePageState extends State<HomePage> {
   final ExternalLinkOpener _linkOpener = ExternalLinkOpener();
   final IncomingShareService _incomingShare = IncomingShareService();
+  final WaqtBridgeService _waqtBridge = WaqtBridgeService();
   final List<String> _pendingShares = [];
   bool _shareDialogOpen = false;
   BougaDatabase? _db;
@@ -549,6 +551,33 @@ class _HomePageState extends State<HomePage> {
     category.dispose();
   }
 
+  /// Hands one saved link to Waqt as a journal draft. Nothing is stored here:
+  /// Waqt shows the text and the user saves it there.
+  Future<void> _sendToWaqt(Map<String, Object?> item,
+      {String? noteOverride}) async {
+    final text = WaqtBridgeService.composeNote(
+      title: item['title']?.toString() ?? '',
+      url: item['url']?.toString() ?? '',
+      note: noteOverride ?? item['note']?.toString() ?? '',
+      category: item['category']?.toString() ?? '',
+    );
+    final result = await _waqtBridge.send(text);
+    if (!mounted) return;
+    final message = switch (result) {
+      WaqtSendResult.sent => 'اتفتحت وقت والملاحظة جاهزة في تدوينة النهاردة',
+      WaqtSendResult.notInstalled => 'وقت مش متثبت على التليفون، فنسخت الملاحظة',
+      WaqtSendResult.unsupported =>
+        'الإرسال لوقت شغال على أندرويد بس، فنسخت الملاحظة',
+      WaqtSendResult.failed => 'معرفتش أفتح وقت، فنسخت الملاحظة',
+    };
+    if (result != WaqtSendResult.sent) {
+      await Clipboard.setData(ClipboardData(text: text));
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
   Future<void> _details(Map<String, Object?> item) async {
     final id = item['id'].toString();
     final title = TextEditingController(text: item['title']?.toString() ?? '');
@@ -624,6 +653,21 @@ class _HomePageState extends State<HomePage> {
                             maxLines: 3,
                             decoration:
                                 const InputDecoration(labelText: 'ملاحظات')),
+                        OutlinedButton.icon(
+                          onPressed: () async {
+                            await _repo!.update(
+                                id: id,
+                                title: title.text,
+                                category: category.text.trim(),
+                                note: note.text,
+                                progress: progress);
+                            if (!context.mounted) return;
+                            Navigator.pop(context, false);
+                            await _sendToWaqt(item, noteOverride: note.text);
+                          },
+                          icon: const Icon(Icons.send_rounded, size: 18),
+                          label: const Text('إرسال الملاحظة لوقت'),
+                        ),
                         Text('التقدم: $progress%'),
                         Slider(
                             value: progress.toDouble(),
@@ -669,6 +713,7 @@ class _HomePageState extends State<HomePage> {
                   _repo!.list(category: group, oldestFirst: oldestFirst),
               add: () => _add(group: group),
               details: _details,
+              send: _sendToWaqt,
               open: _openContent,
             )));
     await _refresh();
@@ -771,7 +816,8 @@ class _HomePageState extends State<HomePage> {
   Widget _linkRow(Map<String, Object?> item) => SavedLinkCard(
       item: item,
       onOpen: () => _openContent(item),
-      onEdit: () => _details(item));
+      onEdit: () => _details(item),
+      onSendToWaqt: () => _sendToWaqt(item));
 
   @override
   Widget build(BuildContext context) => PopScope(
@@ -1034,11 +1080,13 @@ class _GroupLinksPage extends StatefulWidget {
       required this.load,
       required this.add,
       required this.details,
+      required this.send,
       required this.open});
   final String group;
   final Future<List<Map<String, Object?>>> Function(bool) load;
   final Future<void> Function() add;
   final Future<void> Function(Map<String, Object?>) details;
+  final Future<void> Function(Map<String, Object?>) send;
   final Future<void> Function(Map<String, Object?>) open;
   @override
   State<_GroupLinksPage> createState() => _GroupLinksPageState();
@@ -1137,7 +1185,8 @@ class _GroupLinksPageState extends State<_GroupLinksPage> {
                         onEdit: () async {
                           await widget.details(item);
                           await _refresh();
-                        })),
+                        },
+                        onSendToWaqt: () => widget.send(item))),
                   ])),
         ));
   }
