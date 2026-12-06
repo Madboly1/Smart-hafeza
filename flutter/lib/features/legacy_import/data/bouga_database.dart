@@ -57,9 +57,17 @@ class BougaDatabase {
     return BougaDatabase._(db);
   }
 
-  /// Imports a JSON export atomically. Identical payloads are no-ops.
+  /// Imports a JSON export atomically. Identical payloads are no-ops while
+  /// the local library still holds at least as many links as the backup.
   /// Changed payloads upsert by stable legacy ID without deleting local rows.
-  Future<ImportReport> importLegacyJson(String source) async {
+  ///
+  /// With [preserveLocalEdits] a row that already exists locally keeps its
+  /// own non-empty values and the backup only fills empty fields, so an older
+  /// cloud backup never overwrites what the user edited after exporting it.
+  Future<ImportReport> importLegacyJson(
+    String source, {
+    bool preserveLocalEdits = false,
+  }) async {
     final snapshot = LegacySnapshot.fromJson(_unwrapExport(source));
     final canonical = jsonEncode({
       'categories': snapshot.categories,
@@ -74,7 +82,16 @@ class BougaDatabase {
         whereArgs: [legacySourceKey],
         limit: 1,
       );
-      if (previous.isNotEmpty && previous.first['payload_sha256'] == digest) {
+      final localLinkCount = Sqflite.firstIntValue(
+            await txn.rawQuery('SELECT COUNT(*) FROM links'),
+          ) ??
+          0;
+      // The digest alone cannot prove the library still matches the backup:
+      // a user who deleted links and restores the same backup must get them
+      // back, so the skip also requires the local link count to cover it.
+      if (previous.isNotEmpty &&
+          previous.first['payload_sha256'] == digest &&
+          localLinkCount >= snapshot.links.length) {
         return ImportReport(
           imported: false,
           skippedAsDuplicate: true,
@@ -109,17 +126,28 @@ class BougaDatabase {
             if (!known.contains(entry.key)) entry.key: entry.value,
         };
         final existing = await txn.query('links',
-            columns: ['open_state', 'opened_at'],
+            columns: [
+              'open_state',
+              'opened_at',
+              'kind',
+              'category',
+              'title',
+              'image_url',
+              'progress',
+              'note',
+              'last_seen',
+              'extra_json',
+            ],
             where: 'id = ?',
             whereArgs: [link.id],
             limit: 1);
         final old = existing.isEmpty ? <String, Object?>{} : existing.first;
         // Open progress is monotonic: once a link is opened on either side,
         // a restore must never regress it to unopened/unknown.
-        final incoming = ['unknown', 'unopened', 'opened']
-                .contains(fields['bougaOpenState'])
-            ? fields['bougaOpenState'] as String
-            : null;
+        final incoming =
+            ['unknown', 'unopened', 'opened'].contains(fields['bougaOpenState'])
+                ? fields['bougaOpenState'] as String
+                : null;
         final localState = old['open_state'] as String? ?? 'unknown';
         final state = (localState == 'opened' || incoming == 'opened')
             ? 'opened'
@@ -136,14 +164,48 @@ class BougaDatabase {
           {
             'id': link.id,
             'url': link.url,
-            'kind': fields['k']?.toString() ?? 'مقال',
-            'category': fields['c']?.toString() ?? 'أخرى',
-            'title': fields['title']?.toString() ?? '',
-            'image_url': fields['img']?.toString() ?? '',
-            'progress': fields['p'] as int? ?? 0,
-            'note': fields['note']?.toString() ?? '',
-            'last_seen': fields['seen'] as int? ?? 0,
-            'extra_json': jsonEncode(extra),
+            'kind': _keptText(
+              old,
+              'kind',
+              fields['k']?.toString() ?? 'مقال',
+              preserveLocalEdits,
+            ),
+            'category': _keptText(
+              old,
+              'category',
+              fields['c']?.toString() ?? 'أخرى',
+              preserveLocalEdits,
+            ),
+            'title': _keptText(
+              old,
+              'title',
+              fields['title']?.toString() ?? '',
+              preserveLocalEdits,
+            ),
+            'image_url': _keptText(
+              old,
+              'image_url',
+              fields['img']?.toString() ?? '',
+              preserveLocalEdits,
+            ),
+            'progress': preserveLocalEdits && (old['progress'] as int? ?? 0) > 0
+                ? old['progress'] as int
+                : fields['p'] as int? ?? 0,
+            'note': _keptText(
+              old,
+              'note',
+              fields['note']?.toString() ?? '',
+              preserveLocalEdits,
+            ),
+            'last_seen':
+                preserveLocalEdits && (old['last_seen'] as int? ?? 0) > 0
+                    ? old['last_seen'] as int
+                    : fields['seen'] as int? ?? 0,
+            'extra_json': jsonEncode(
+              preserveLocalEdits
+                  ? {...extra, ..._localExtra(old['extra_json'])}
+                  : extra,
+            ),
             'open_state': state,
             'opened_at': openedAt,
           },
@@ -359,4 +421,31 @@ class BougaDatabase {
       _database.delete('links', where: 'id = ?', whereArgs: [id]);
 
   Future<void> close() => _database.close();
+}
+
+/// Keeps the local value when [preserveLocalEdits] is on and it is not empty;
+/// otherwise the value from the backup wins.
+String _keptText(
+  Map<String, Object?> local,
+  String column,
+  String incoming,
+  bool preserveLocalEdits,
+) {
+  if (!preserveLocalEdits) return incoming;
+  final value = local[column]?.toString().trim() ?? '';
+  return value.isEmpty ? incoming : local[column]!.toString();
+}
+
+/// Unknown fields already stored for a local row. Local values win over the
+/// backup's when both are present.
+Map<String, dynamic> _localExtra(Object? raw) {
+  if (raw is! String) return <String, dynamic>{};
+  try {
+    final decoded = jsonDecode(raw);
+    return decoded is Map
+        ? Map<String, dynamic>.from(decoded)
+        : <String, dynamic>{};
+  } catch (_) {
+    return <String, dynamic>{};
+  }
 }

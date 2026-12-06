@@ -9,6 +9,7 @@ import '../data/backup_settings.dart';
 import '../data/bouga_account.dart';
 import '../data/cloud_restore.dart';
 import '../data/drive_backup_service.dart';
+import 'safety_snapshot_card.dart';
 
 /// Google account + personal Drive backup section. Everything here is
 /// optional and manual: no auto-upload, no auto-restore, and sign-out
@@ -206,86 +207,96 @@ class _CloudAccountSectionState extends State<CloudAccountSection> {
 
   @override
   Widget build(BuildContext context) {
-    if (!BougaAccount.configured) return const SizedBox.shrink();
-    return ValueListenableBuilder(
-      valueListenable: _account.currentUser,
-      builder: (context, user, _) {
-        if (user == null) {
-          return Card(
-            child: ListTile(
-              leading: const CircleAvatar(child: Icon(Icons.login)),
-              title: const Text('تسجيل الدخول بحساب جوجل'),
-              subtitle: const Text(
-                'اختياري — عشان تحتفظ بنسخة احتياطية في جوجل درايف بتاعك. التطبيق شغال بالكامل من غيره.',
-              ),
-              trailing: _busy
-                  ? const SizedBox(
-                      width: 20,
-                      height: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : const Icon(
-                      Icons.chevron_left,
-                      textDirection: TextDirection.ltr,
+    final snapshots = SafetySnapshotCard(
+      database: widget.database,
+      onLibraryRestored: widget.onLibraryRestored,
+    );
+    if (!BougaAccount.configured) return snapshots;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        snapshots,
+        ValueListenableBuilder(
+          valueListenable: _account.currentUser,
+          builder: (context, user, _) {
+            if (user == null) {
+              return Card(
+                child: ListTile(
+                  leading: const CircleAvatar(child: Icon(Icons.login)),
+                  title: const Text('تسجيل الدخول بحساب جوجل'),
+                  subtitle: const Text(
+                    'اختياري — عشان تحتفظ بنسخة احتياطية في جوجل درايف بتاعك. التطبيق شغال بالكامل من غيره.',
+                  ),
+                  trailing: _busy
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(
+                          Icons.chevron_left,
+                          textDirection: TextDirection.ltr,
+                        ),
+                  onTap: _busy ? null : _signIn,
+                ),
+              );
+            }
+            return Card(
+              child: Column(
+                children: [
+                  ListTile(
+                    leading: const CircleAvatar(
+                      child: Icon(Icons.account_circle_outlined),
                     ),
-              onTap: _busy ? null : _signIn,
-            ),
-          );
-        }
-        return Card(
-          child: Column(
-            children: [
-              ListTile(
-                leading: const CircleAvatar(
-                  child: Icon(Icons.account_circle_outlined),
-                ),
-                title: Text(
-                  user.displayName?.isNotEmpty == true
-                      ? user.displayName!
-                      : user.email,
-                ),
-                subtitle: Text(user.email),
+                    title: Text(
+                      user.displayName?.isNotEmpty == true
+                          ? user.displayName!
+                          : user.email,
+                    ),
+                    subtitle: Text(user.email),
+                  ),
+                  const Divider(height: 1, indent: 16, endIndent: 16),
+                  ListTile(
+                    leading: const Icon(
+                      Icons.cloud_upload_outlined,
+                      color: BougaColors.mint,
+                    ),
+                    title: const Text('نسخ احتياطي الآن في درايف'),
+                    subtitle: Text(
+                      _lastBackupName == null
+                          ? 'نسخة مؤرخة جديدة في المجلد الخاص بالتطبيق في درايف بتاعك. النسخ القديمة بتفضل زي ما هي.'
+                          : 'آخر نسخة: $_lastBackupName',
+                    ),
+                    onTap: _busy ? null : _backupNow,
+                  ),
+                  const Divider(height: 1, indent: 16, endIndent: 16),
+                  ListTile(
+                    leading: const Icon(
+                      Icons.cloud_download_outlined,
+                      color: BougaColors.mint,
+                    ),
+                    title: const Text('استعادة من درايف'),
+                    subtitle: const Text(
+                      'يعرض النسخ المتاحة بتاريخها وعدد روابطها قبل ما تختار. بياناتك الحالية بتتحفظ كنسخة أمان الأول.',
+                    ),
+                    onTap: _busy ? null : _restoreFlow,
+                  ),
+                  const Divider(height: 1, indent: 16, endIndent: 16),
+                  ListTile(
+                    leading: const Icon(Icons.logout, color: BougaColors.muted),
+                    title: const Text('تسجيل الخروج'),
+                    subtitle: const Text(
+                      'بيمسح تسجيل الدخول بس — بياناتك ونسخك محفوظة.',
+                    ),
+                    onTap: _busy ? null : _signOut,
+                  ),
+                  if (_busy) const LinearProgressIndicator(),
+                ],
               ),
-              const Divider(height: 1, indent: 16, endIndent: 16),
-              ListTile(
-                leading: const Icon(
-                  Icons.cloud_upload_outlined,
-                  color: BougaColors.mint,
-                ),
-                title: const Text('نسخ احتياطي الآن في درايف'),
-                subtitle: Text(
-                  _lastBackupName == null
-                      ? 'نسخة مؤرخة جديدة في المجلد الخاص بالتطبيق في درايف بتاعك. النسخ القديمة بتفضل زي ما هي.'
-                      : 'آخر نسخة: $_lastBackupName',
-                ),
-                onTap: _busy ? null : _backupNow,
-              ),
-              const Divider(height: 1, indent: 16, endIndent: 16),
-              ListTile(
-                leading: const Icon(
-                  Icons.cloud_download_outlined,
-                  color: BougaColors.mint,
-                ),
-                title: const Text('استعادة من درايف'),
-                subtitle: const Text(
-                  'يعرض النسخ المتاحة بتاريخها وعدد روابطها قبل ما تختار. بياناتك الحالية بتتحفظ كنسخة أمان الأول.',
-                ),
-                onTap: _busy ? null : _restoreFlow,
-              ),
-              const Divider(height: 1, indent: 16, endIndent: 16),
-              ListTile(
-                leading: const Icon(Icons.logout, color: BougaColors.muted),
-                title: const Text('تسجيل الخروج'),
-                subtitle: const Text(
-                  'بيمسح تسجيل الدخول بس — بياناتك ونسخك محفوظة.',
-                ),
-                onTap: _busy ? null : _signOut,
-              ),
-              if (_busy) const LinearProgressIndicator(),
-            ],
-          ),
-        );
-      },
+            );
+          },
+        ),
+      ],
     );
   }
 }
