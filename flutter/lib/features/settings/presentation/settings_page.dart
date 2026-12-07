@@ -7,6 +7,15 @@ import '../data/android_update_service.dart';
 import '../../../core/theme/bouga_tokens.dart';
 import '../data/update_service.dart';
 
+/// Arabic day count: 1 and 2 have their own forms, 3-10 take the plural and
+/// 11 and up take the singular accusative.
+String _daysLabel(int days) {
+  if (days == 1) return 'يوم واحد';
+  if (days == 2) return 'يومين';
+  if (days <= 10) return '$days أيام';
+  return '$days يوم';
+}
+
 class SettingsPage extends StatefulWidget {
   const SettingsPage(
       {super.key,
@@ -273,7 +282,8 @@ class _SettingsPageState extends State<SettingsPage> {
                                       horizontal: 16, vertical: 14)),
                               items: [1, 2, 3, 7, 14, 30]
                                   .map((days) => DropdownMenuItem(
-                                      value: days, child: Text('$days أيام')))
+                                      value: days,
+                                      child: Text(_daysLabel(days))))
                                   .toList(),
                               onChanged: !_reminders.supported ||
                                       _savingReminders
@@ -286,9 +296,11 @@ class _SettingsPageState extends State<SettingsPage> {
                                     }),
                           const SizedBox(height: 12),
                           const Text(
-                              'تذكير محلي مجمّع، مرة واحدة لكل رابط. المراجعة يوميًا حوالي ١٠ صباحًا، وممكن تتأخر حسب البطارية. الروابط القديمة اللي مش معروف اتفتحت ولا لأ مش بتدخل في التذكير.',
+                              'تذكير محلي مجمّع، مرة واحدة لكل رابط. بيتراجع يوميًا الساعة 10 صباحًا، وممكن يتأخر حسب البطارية. الروابط القديمة اللي مش معروف اتفتحت ولا لأ مش بتدخل في التذكير.',
                               style: TextStyle(
-                                  color: BougaColors.muted, fontSize: 12)),
+                                  color: BougaColors.muted,
+                                  fontSize: 12.5,
+                                  height: 1.7)),
                           if (!_reminders.supported)
                             const Text('التذكير متاح في نسخة أندرويد.'),
                           if (_savingReminders) const LinearProgressIndicator(),
