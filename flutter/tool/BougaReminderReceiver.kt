@@ -26,6 +26,13 @@ class BougaReminderReceiver : BroadcastReceiver() {
         private const val CHANNEL = "bouga_unopened"
         private const val ID = 3010
         fun prefs(c: Context) = c.getSharedPreferences("bouga_reminders", Context.MODE_PRIVATE)
+        /** 1 and 2 have their own Arabic forms, 3-10 take the plural, 11+ the singular. */
+        private fun daysLabel(days: Int): String = when {
+            days == 1 -> "يوم واحد"
+            days == 2 -> "يومين"
+            days <= 10 -> "$days أيام"
+            else -> "$days يوم"
+        }
         fun allowed(c: Context): Boolean {
             if (Build.VERSION.SDK_INT >= 33 && c.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
             val manager = c.getSystemService(NotificationManager::class.java)
@@ -74,7 +81,7 @@ class BougaReminderReceiver : BroadcastReceiver() {
             val open = PendingIntent.getActivity(c, ID, Intent(c, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(c, CHANNEL) else @Suppress("DEPRECATION") Notification.Builder(c)
             val notification = builder.setSmallIcon(android.R.drawable.ic_popup_reminder).setContentTitle("في بُؤجة حاجات مستنياك")
-                .setContentText("عندك ${ids.size} رابط عدى عليه $days أيام ولسه ما اتفتحش")
+                .setContentText("عدد الروابط اللي لسه ما اتفتحتش: ${ids.size} · محفوظة من ${daysLabel(days)} أو أكتر")
                 .setContentIntent(open).setAutoCancel(true).setOnlyAlertOnce(true).build()
             // Check again immediately before posting. Disabling cancels the current digest as well.
             if (!prefs(c).getBoolean("enabled", false) || !allowed(c)) return
